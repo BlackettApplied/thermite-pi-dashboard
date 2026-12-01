@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="28" viewBox="0 0 120 28">
+<g transform="translate(16 17.5) rotate(0) scale(8)"><path d="M0 .9C-.2 .65-1 .2-1-.35C-1-.75-.72-.95-.48-.95C-.25-.95-.08-.8 0-.6C.08-.8 .25-.95 .48-.95C.72-.95 1-.75 1-.35C1 .2 .2 .65 0 .9Z" fill="#e8365d"/><ellipse cx="-.47" cy="-.5" rx=".2" ry=".12" transform="rotate(-35 -.47 -.5)" fill="#fff" opacity=".55"/></g>
+<g transform="translate(46 20.5) rotate(0) scale(5)"><path d="M0 .9C-.2 .65-1 .2-1-.35C-1-.75-.72-.95-.48-.95C-.25-.95-.08-.8 0-.6C.08-.8 .25-.95 .48-.95C.72-.95 1-.75 1-.35C1 .2 .2 .65 0 .9Z" fill="#ffd3e0"/><ellipse cx="-.47" cy="-.5" rx=".2" ry=".12" transform="rotate(-35 -.47 -.5)" fill="#fff" opacity=".55"/></g>
+<g transform="translate(76 19) rotate(0) scale(6.5)"><path d="M0 .9C-.2 .65-1 .2-1-.35C-1-.75-.72-.95-.48-.95C-.25-.95-.08-.8 0-.6C.08-.8 .25-.95 .48-.95C.72-.95 1-.75 1-.35C1 .2 .2 .65 0 .9Z" fill="#ff86ac"/><ellipse cx="-.47" cy="-.5" rx=".2" ry=".12" transform="rotate(-35 -.47 -.5)" fill="#fff" opacity=".55"/></g>
+<g transform="translate(104 21) rotate(0) scale(4.5)"><path d="M0 .9C-.2 .65-1 .2-1-.35C-1-.75-.72-.95-.48-.95C-.25-.95-.08-.8 0-.6C.08-.8 .25-.95 .48-.95C.72-.95 1-.75 1-.35C1 .2 .2 .65 0 .9Z" fill="#e8365d"/><ellipse cx="-.47" cy="-.5" rx=".2" ry=".12" transform="rotate(-35 -.47 -.5)" fill="#fff" opacity=".55"/></g>
+</svg>

@@ -1,0 +1,22 @@
+#!/bin/bash
+# /usr/local/sbin/thermite-set-ntp [--no-restart] <ntp-server> [more servers...]
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
+restart=true
+if [ "${1:-}" = --no-restart ]; then
+  restart=false
+  shift
+fi
+[ $# -ge 1 ] || { echo 'usage: thermite-set-ntp [--no-restart] <ntp-server> [more...]'; exit 1; }
+mkdir -p /etc/systemd/timesyncd.conf.d
+cat > /etc/systemd/timesyncd.conf.d/thermite.conf <<CONF
+[Time]
+NTP=$*
+FallbackNTP=
+CONF
+if "$restart"; then
+  systemctl restart systemd-timesyncd
+  sleep 5
+  timedatectl timesync-status || true
+  timedatectl
+fi

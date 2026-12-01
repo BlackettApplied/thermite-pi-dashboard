@@ -1,0 +1,58 @@
+#!/bin/bash
+# /usr/local/sbin/thermite-install-ca [--no-restart] <ca-cert-file>
+# Trust a site CA (PEM or DER) for the dashboard kiosk's Chromium and for system tools.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
+restart=true
+if [ "${1:-}" = --no-restart ]; then
+  restart=false
+  shift
+fi
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: thermite-install-ca [--no-restart] <ca-cert-file>' >&2; exit 1; }
+SRC=$1
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+openssl x509 -in "$SRC" -out "$TMP" 2>/dev/null || openssl x509 -inform DER -in "$SRC" -out "$TMP"
+openssl x509 -in "$TMP" -noout -subject -issuer -enddate
+fingerprint() { openssl x509 -noout -sha256 -fingerprint "$@"; }
+FINGERPRINT=$(fingerprint -in "$TMP")
+DIGEST=${FINGERPRINT#*=}
+NAME="thermite-site-${DIGEST//:/}"
+LEGACY_NAME="thermite-site-$(openssl x509 -in "$TMP" -noout -hash)"
+
+CA_DIR=/usr/local/share/ca-certificates
+LEGACY_CA=$CA_DIR/$LEGACY_NAME.crt
+PENDING_CA=$CA_DIR/$NAME.crt.pending
+install -m 0644 "$TMP" "$CA_DIR/$NAME.crt"
+if [ -f "$LEGACY_CA" ] &&
+    legacy_fingerprint=$(fingerprint -in "$LEGACY_CA" 2>/dev/null) &&
+    [ "$legacy_fingerprint" = "$FINGERPRINT" ]; then
+  # Keep the matching copy outside the *.crt scan until the trust rebuild succeeds.
+  mv -fT "$LEGACY_CA" "$PENDING_CA"
+fi
+if [ -f "$PENDING_CA" ] || [ -L "$PENDING_CA" ]; then
+  update-ca-certificates --fresh
+  rm -f "$PENDING_CA"
+else
+  update-ca-certificates
+fi
+
+DB=/etc/thermite-kiosk/nssdb
+mkdir -p "$DB"
+[ -f "$DB/cert9.db" ] || certutil -N -d "sql:$DB" --empty-password
+# NSS keeps an existing certificate's nickname on import. Rename a matching legacy entry in place.
+if legacy_fingerprint=$(certutil -L -d "sql:$DB" -n "$LEGACY_NAME" -a 2>/dev/null |
+    fingerprint 2>/dev/null) &&
+    [ "$legacy_fingerprint" = "$FINGERPRINT" ]; then
+  certutil --rename -d "sql:$DB" -n "$LEGACY_NAME" --new-n "$NAME"
+fi
+certutil -A -d "sql:$DB" -n "$NAME" -t "C,," -i "$TMP"
+chmod -R a+rX "$DB"
+certutil -L -d "sql:$DB"
+
+if "$restart"; then
+  systemctl restart thermite-kiosk.service
+  echo 'CA installed and kiosk restarted.'
+else
+  echo 'CA installed. Chromium picks it up when the kiosk service next starts.'
+fi

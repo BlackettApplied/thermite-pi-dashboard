@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="28" viewBox="0 0 180 28">
+<path d="M3 2.78L27 4.35L15 25.22Z" fill="#e0413e"/>
+<path d="M33 4.54L57 4.54L45 26.2Z" fill="#f5f6f8"/>
+<path d="M63 4.35L87 2.78L75 25.22Z" fill="#3a6be0"/>
+<polygon points="75,7.02 76.04,9.8 78.99,9.92 76.68,11.77 77.47,14.62 75,12.99 72.53,14.62 73.32,11.77 71.01,9.92 73.96,9.8" fill="#ffffff"/>
+<path d="M93 2.78L117 4.35L105 25.22Z" fill="#e0413e"/>
+<path d="M123 4.54L147 4.54L135 26.2Z" fill="#f5f6f8"/>
+<path d="M153 4.35L177 2.78L165 25.22Z" fill="#3a6be0"/>
+<polygon points="165,7.02 166.04,9.8 168.99,9.92 166.68,11.77 167.47,14.62 165,12.99 162.53,14.62 163.32,11.77 161.01,9.92 163.96,9.8" fill="#ffffff"/>
+<path d="M0 2.5 Q45 6.9 90 2.5 Q135 6.9 180 2.5" fill="none" stroke="#e9edf2" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

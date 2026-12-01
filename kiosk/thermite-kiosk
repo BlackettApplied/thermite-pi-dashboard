@@ -1,0 +1,114 @@
+#!/bin/sh
+# /usr/local/bin/thermite-kiosk - runs inside cage as the unprivileged kiosk user.
+# Everything Chromium writes (profile, cache, shader/font caches, NSS db) lives under
+# $XDG_RUNTIME_DIR (tmpfs, wiped on logout/reboot) so the SD card sees no writes.
+set -eu
+. /etc/thermite-kiosk/kiosk.conf
+
+RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export HOME="$RUN/home"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache" XDG_DATA_HOME="$HOME/.local/share"
+mkdir -p "$HOME/.pki" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+
+# Trusted site CA (installed by thermite-install-ca) -> Chromium's per-user NSS db
+if [ -d /etc/thermite-kiosk/nssdb ]; then
+  rm -rf "$HOME/.pki/nssdb"
+  cp -r /etc/thermite-kiosk/nssdb "$HOME/.pki/nssdb"
+fi
+
+UI=/usr/share/thermite-kiosk/ui
+host=${KIOSK_URL#*://}
+host=${host%%[/?#]*}
+host=${host##*@}
+case "$host" in
+  \[*\]*) host=${host%%]*}] ;;
+  *) host=${host%%:*} ;;
+esac
+uptime_seconds() {
+  read -r uptime _ </proc/uptime || return 1
+  printf '%s\n' "${uptime%%.*}"
+}
+wait_started=$(uptime_seconds) || wait_started=
+
+# Common flags for both browsers. The file page loads the overlay itself.
+set -- \
+  --disk-cache-size=33554432 \
+  --ozone-platform=wayland \
+  --noerrdialogs \
+  --disable-infobars \
+  --no-first-run \
+  --no-default-browser-check \
+  --hide-crash-restore-bubble \
+  --disable-features=Translate,TranslateUI,MediaRouter \
+  --disable-pinch \
+  --overscroll-history-navigation=0 \
+  --password-store=basic \
+  --check-for-update-interval=31536000
+
+start_waiting() {
+  waiting_url="file://$UI/waiting.html?host=$host"
+  if [ -n "$wait_started" ] && now=$(uptime_seconds); then
+    waiting_url="$waiting_url&elapsed=$((now - wait_started))"
+  fi
+  # Keep the waiting browser and its helpers in a separate process group from cage.
+  /usr/bin/setsid /usr/bin/chromium --kiosk "$waiting_url" --disable-extensions \
+    --user-data-dir="$RUN/chromium-waiting" \
+    --disk-cache-dir="$XDG_CACHE_HOME/chromium-waiting" "$@" &
+  waiting_pid=$!
+}
+
+stop_waiting() {
+  [ -n "$waiting_pid" ] || return 0
+  if kill -TERM "-$waiting_pid" 2>/dev/null || kill -TERM "$waiting_pid" 2>/dev/null; then
+    # Give Chromium up to two seconds to exit before forcing the handoff.
+    ticks=0
+    while [ "$ticks" -lt 20 ] && kill -0 "-$waiting_pid" 2>/dev/null; do
+      sleep 0.1
+      ticks=$((ticks + 1))
+    done
+    if [ "$ticks" -eq 20 ]; then
+      kill -KILL "-$waiting_pid" 2>/dev/null || :
+    fi
+  fi
+  wait "$waiting_pid" 2>/dev/null || :
+}
+
+waiting_pid=
+trap 'stop_waiting; exit 1' HUP INT TERM
+start_waiting "$@"
+
+dashboard_ready() {
+  status=$(curl -q --proto '=https' --proto-redir '=https' --globoff -fsSL \
+    -o /dev/null --max-time 5 --write-out '%{http_code}' -- "$KIOSK_URL" 2>/dev/null) || return 1
+  case "$status" in
+    [23][0-9][0-9]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Wait until the dashboard answers 2xx/3xx over verified HTTPS. That covers server not
+# up yet (or 502/503 while starting) AND a stale clock / untrusted cert - Chromium's
+# cert/HTTP error pages never retry on their own. Wait here indefinitely rather than
+# exiting: exiting tears down cage and drops the HDMI signal, which sends many
+# monitors into deep standby (and they may stop asserting hotplug).
+next_log=0
+until dashboard_ready; do
+  if now=$(uptime_seconds) && [ "$now" -ge "$next_log" ]; then
+    echo "thermite-kiosk: waiting for $KIOSK_URL (TLS-verified 2xx/3xx)" >&2 || :
+    next_log=$((now + 300))
+  fi
+  sleep 5
+  if ! kill -0 "$waiting_pid" 2>/dev/null; then
+    stop_waiting
+    start_waiting "$@"
+  fi
+done
+stop_waiting
+trap - HUP INT TERM
+echo "thermite-kiosk: $KIOSK_URL ready - launching Chromium" >&2 || :
+
+exec /usr/bin/chromium \
+  --kiosk "$KIOSK_URL" \
+  --user-data-dir="$HOME/chromium" \
+  --disk-cache-dir="$XDG_CACHE_HOME/chromium" \
+  --load-extension="$UI" --disable-extensions-except="$UI" "$@"

@@ -1,0 +1,199 @@
+#!/bin/bash
+# /usr/local/sbin/thermite-set-vlan <vlan-id|tagged|none> [mtu]
+#
+# Moves the Pi's static address between untagged eth0 ("none") and a tagged 802.1Q VLAN
+# on eth0. Use a tagged VLAN only when the switch port is a trunk; an access port that is
+# already on the right VLAN needs "none".
+#
+# SAFETY (USB is disabled during normal boot):
+#  - CAUTION: on Pi OS Trixie (NetworkManager +rpt4/netplan) the --temporary trial was observed
+#    to be written to disk at once, so the reboot below may come back on the NEW
+#    config. Only run this where the Pi is reachable either way (a trunk with untagged + VLAN).
+#  - If not confirmed within 300 s, the Pi REBOOTS.
+#  - Confirm (as the site admin, over the new path):   touch /run/thermite-net/ok
+#    The change is then saved to disk, ordered so every intermediate state is reachable;
+#    a failed step stops (and reboots) rather than removing the working path.
+#  - Lockout recovery without reflashing: on another computer edit cmdline.txt on the
+#    card's bootfs: remove usbcore.authorized_default=0, add init=/bin/bash; a USB
+#    keyboard then gets a root shell on the console.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
+
+VLAN_CON=thermite-vlan
+RUN_DIR=/run/thermite-net
+OK_FILE=$RUN_DIR/ok
+TRIAL_UNIT=thermite-net-trial
+DEADLINE_UNIT=thermite-net-deadline
+TRIAL_SECS=300
+# Rendered by harden.sh from the site configuration.
+ADMIN_GROUP='@ADMIN_GROUP@'
+DEFAULT_VLAN_ID='@VLAN_ID@'
+DEFAULT_VLAN_MTU='@VLAN_MTU@'
+GATEWAY='@GATEWAY@'
+DNS_SERVERS='@DNS_SERVERS@'
+
+eth_con() {   # the profile bound to eth0 itself
+  local c
+  # The netplan-generated profile (netplan-eth0) has no interface-name; take the one active on eth0.
+  c=$(nmcli -g GENERAL.CONNECTION device show eth0 2>/dev/null) || c=
+  if [ -n "$c" ] && [ "$(nmcli -g connection.type connection show "$c" 2>/dev/null)" = "802-3-ethernet" ]; then
+    echo "$c"; return 0
+  fi
+  while IFS= read -r c; do
+    [ "$(nmcli -g connection.interface-name connection show "$c" 2>/dev/null)" = "eth0" ] &&
+    [ "$(nmcli -g connection.type connection show "$c" 2>/dev/null)" = "802-3-ethernet" ] && { echo "$c"; return 0; }
+  done < <(nmcli -g NAME connection show)
+  return 1
+}
+
+vlan_profile() { nmcli -t -e no -f NAME,FILENAME connection show | sed -n "/^$VLAN_CON:/p"; }
+
+static_profile_saved() {
+  local settings
+  settings=$(LC_ALL=C nmcli -g connection.autoconnect,ipv4.method,ipv4.addresses connection show "$1") || return 1
+  [ "$settings" = "$(printf 'yes\nmanual\n%s' "$2")" ] || { echo "unexpected saved settings for $1"; return 1; }
+}
+
+target_active() {
+  local iface=eth0
+  [ "$1" = "none" ] || iface=eth0.$1
+  ip -4 -o addr show scope global | awk -v iface="$iface" -v addr="$2" '
+    { sub(/@.*/, "", $2) }
+    $4 == addr && $2 ~ /^eth0(\.[0-9]+)?$/ { if ($2 == iface) found=1; else duplicate=1 }
+    END { exit (!found || duplicate) }'
+}
+
+# apply <temp|persist> <vid|none> <addr/cidr> <mtu>
+apply() {
+  local mode=$1 vid=$2 addr=$3 mtu=$4 e vlan tmp=()
+  e=$(eth_con) || { echo "no NetworkManager profile on eth0"; return 1; }
+  vlan=$(vlan_profile) || return 1
+  [ "$mode" = "temp" ] && tmp=(--temporary)
+  local never_default=yes
+  [ -z "$GATEWAY" ] || never_default=no
+  local VLAN_PROPS=(vlan.parent eth0 vlan.id "$vid" connection.interface-name "eth0.$vid"
+                    802-3-ethernet.mtu "$mtu" ipv4.method manual ipv4.addresses "$addr"
+                    ipv4.never-default "$never_default" ipv4.gateway "$GATEWAY"
+                    ipv4.dns "$DNS_SERVERS" ipv4.ignore-auto-dns yes ipv6.method disabled
+                    connection.autoconnect yes)
+  if [ "$vid" = "none" ]; then
+    # address onto eth0 first, then retire the VLAN profile
+    nmcli connection modify "${tmp[@]}" "$e" ipv4.method manual ipv4.addresses "$addr" \
+      ipv4.gateway "$GATEWAY" ipv4.dns "$DNS_SERVERS" ipv4.ignore-auto-dns yes ipv6.method disabled || return 1
+    if [ "$mode" = "temp" ]; then
+      # An already inactive VLAN is fine. The trial checks the resulting addresses.
+      if [ -n "$vlan" ]; then nmcli connection down "$VLAN_CON" >/dev/null 2>&1 || true; fi
+      nmcli -w 20 connection up "$e" || return 1
+    else
+      static_profile_saved "$e" "$addr" || return 1
+      if [ -n "$vlan" ]; then
+        nmcli connection delete "$VLAN_CON" || return 1
+        [ ! -e "${vlan#*:}" ] || { echo "VLAN profile file remains: ${vlan#*:}"; return 1; }
+      fi
+      vlan=$(vlan_profile) && [ -z "$vlan" ] || return 1
+    fi
+  else
+    # VLAN profile first (so a reachable path always exists on disk), then strip eth0
+    if [ -n "$vlan" ]; then
+      nmcli connection modify "${tmp[@]}" "$VLAN_CON" "${VLAN_PROPS[@]}" || return 1
+    elif [ "$mode" = "temp" ]; then
+      nmcli connection add save no type vlan con-name "$VLAN_CON" "${VLAN_PROPS[@]}" >/dev/null || return 1
+    else
+      nmcli connection add type vlan con-name "$VLAN_CON" "${VLAN_PROPS[@]}" >/dev/null || return 1
+    fi
+    if [ "$mode" = "persist" ]; then
+      vlan=$(vlan_profile) || return 1
+      [ -s "${vlan#*:}" ] || { echo "could not find the saved VLAN profile file"; return 1; }
+      static_profile_saved "$VLAN_CON" "$addr" || return 1
+    fi
+    nmcli connection modify "${tmp[@]}" "$e" ipv4.addresses "" ipv4.gateway "" ipv4.dns "" \
+      ipv4.method disabled ipv6.method disabled || return 1
+    if [ "$mode" = "temp" ]; then
+      nmcli -w 20 connection up "$e" || return 1
+      nmcli -w 20 connection up "$VLAN_CON" || return 1
+    elif [ "$(nmcli -g ipv4.method connection show "$e")" != "disabled" ]; then
+      echo "could not verify that IPv4 is disabled in $e"; return 1
+    fi
+  fi
+}
+
+octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+address_pattern="^($octet\\.){3}$octet/(3[0-2]|[12][0-9]|[0-9])$"
+trial=false
+if [ "${1:-}" = "--trial" ]; then
+  if [ "$#" -ne 4 ] || ! [[ "$3" =~ $address_pattern ]]; then
+    echo 'usage: thermite-set-vlan --trial <vlan-id|none> <address/prefix> <mtu>' >&2
+    exit 1
+  fi
+  trial=true
+  TARGET=$2 ADDR=$3 MTU=$4
+else
+  if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo 'usage: thermite-set-vlan <vlan-id|tagged|none> [mtu]' >&2
+    exit 1
+  fi
+  TARGET=$1
+  if [ "$TARGET" = tagged ]; then
+    TARGET=$DEFAULT_VLAN_ID
+    [ -n "$TARGET" ] || { echo 'No site VLAN_ID configured. Supply a numeric VLAN ID.'; exit 1; }
+  fi
+  MTU=${2-$DEFAULT_VLAN_MTU}
+fi
+if [ "$TARGET" != "none" ] && ! [[ "$TARGET" =~ ^[1-9][0-9]{0,3}$ && "$TARGET" -le 4094 ]]; then
+  echo "vlan target must resolve to 'none' or a VLAN ID from 1 to 4094" >&2
+  exit 1
+fi
+[[ "$MTU" =~ ^1[0-9]{3}$ && "$MTU" -ge 1280 && "$MTU" -le 1500 ]] || { echo "mtu must be 1280-1500"; exit 1; }
+
+# ---------- internal: the detached trial (runs as a transient systemd service) ----------
+if "$trial"; then
+  set +e
+  # Keep a copy on disk: the journal is in RAM and a failed trial reboots.
+  exec > >(tee -a /var/lib/thermite-net-trial.log) 2>&1
+  echo "=== $(date '+%F %T') trial $TARGET $ADDR $MTU"
+  set -x
+  # Clear markers inside the service so a competing launch cannot erase them.
+  install -d -m 0770 -o root -g "$ADMIN_GROUP" "$RUN_DIR" || exit 1
+  rm -f "$OK_FILE" "$RUN_DIR/applied" "$RUN_DIR/saved" || exit 1
+  # Arm the independent reboot timer before any network change.
+  systemd-run --quiet --unit="$DEADLINE_UNIT" --on-active="$TRIAL_SECS" --timer-property=AccuracySec=1s \
+    --property=Restart=on-failure --property=RestartSec=5s /bin/systemctl --check-inhibitors=no reboot || exit 1
+  echo "trial: applying in memory: vlan=$TARGET addr=$ADDR mtu=$MTU"
+  if ! apply temp "$TARGET" "$ADDR" "$MTU" || ! target_active "$TARGET" "$ADDR"; then
+    echo 'trial: apply FAILED - rebooting with whatever configuration is on disk'
+    sync; sleep 1; systemctl --check-inhibitors=no reboot; exit 1
+  fi
+  # Discard confirmation from the old path before exposing readiness to the Mac.
+  rm -f "$OK_FILE" && touch "$RUN_DIR/applied" || exit 1
+  set +x                            # no trace of the 1 s wait loop
+  while :; do                       # the separate deadline timer reboots if this never completes
+    if [ -e "$OK_FILE" ]; then
+      echo "trial: confirmed - saving to disk"; set -x
+      if apply persist "$TARGET" "$ADDR" "$MTU" && systemctl stop "$DEADLINE_UNIT.timer"; then
+        echo "trial: saved"
+        touch "$RUN_DIR/saved" || exit 1
+        exit 0
+      fi
+      echo "trial: SAVE FAILED - rebooting"
+      sync; sleep 1; systemctl --check-inhibitors=no reboot; exit 1
+    fi
+    sleep 1
+  done
+fi
+
+# ---------- user entry point ----------
+if systemctl is-active --quiet "$TRIAL_UNIT" || systemctl is-active --quiet "$DEADLINE_UNIT.timer"; then
+  echo 'a network trial is already pending; confirm it or wait for the reboot'; exit 1
+fi
+eth_con >/dev/null || { echo "no NetworkManager profile on eth0"; exit 1; }
+
+# The static address currently in use (global IPv4 on eth0 or a VLAN on it)
+ADDR=$(ip -4 -o addr show scope global | awk '$2 ~ /^eth0(\.[0-9]+)?(@eth0)?$/ {print $4; exit}')
+[[ "$ADDR" =~ $address_pattern ]] || { echo "could not determine the current static address (got '$ADDR')"; exit 1; }
+
+echo "new: vlan=$TARGET addr=$ADDR mtu=$MTU (reboots if not confirmed in ${TRIAL_SECS}s; the trial may already be on disk)"
+systemctl reset-failed "$TRIAL_UNIT" "$DEADLINE_UNIT" 2>/dev/null || true
+systemd-run --quiet --unit="$TRIAL_UNIT" --property=Type=exec --property=TimeoutStopSec=30 \
+  /usr/local/sbin/thermite-set-vlan --trial "$TARGET" "$ADDR" "$MTU"
+echo "Started. Reconnect over the new path, wait for $RUN_DIR/applied, then run:"
+echo "    touch $OK_FILE"

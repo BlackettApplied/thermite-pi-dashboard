@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kiosk overlay preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Local test harness for overlay.js / overlay.css.  The "dashboard" below is a fake:
+  it only stands in for the real SCADA page (which the overlay never controls).
+
+    preview.html                              today's date decides the theme
+    preview.html?thermiteTheme=halloween      force a theme (or none)
+    preview.html?thermiteDate=2026-12-24      pretend it is that day
+    preview.html?thermiteFlyby=now            fly-by a few seconds after load
+    preview.html?thermiteDemo=1               fast cycle through everything
+    add &controls=0 to hide the control bar, &light=1 for a light dashboard
+-->
+<link rel="stylesheet" href="overlay.css">
+<style>
+  /* ------- fake dashboard (stand-in for the real page) ------- */
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #0b1118; color: #d6dee8; overflow: hidden;
+    font-family: "Liberation Sans", Arial, Helvetica, "DejaVu Sans", sans-serif;
+  }
+  .dash { box-sizing: border-box; height: 100%; padding: 14px 16px 50px; display: grid; gap: 12px;
+          grid-template-rows: 62px 190px 1fr; }
+  .bar { display: flex; align-items: center; gap: 22px; padding: 0 20px; background: #121b26; border: 1px solid #1f2c3b; border-radius: 6px; }
+  .bar h1 { margin: 0; font-size: 27px; letter-spacing: .04em; font-weight: 700; color: #eef3f8; }
+  .bar .sub { color: #7f93a8; font-size: 20px; }
+  .bar .clock { margin-left: auto; font: 700 28px "Liberation Mono", "DejaVu Sans Mono", Menlo, monospace; color: #eef3f8; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); gap: 12px; min-height: 0; }
+  .tile { background: #121b26; border: 1px solid #1f2c3b; border-radius: 6px; padding: 14px 18px; display: flex; flex-direction: column; min-height: 0; }
+  .tile .lbl { font-size: 19px; letter-spacing: .08em; text-transform: uppercase; color: #7f93a8; display: flex; align-items: center; gap: 10px; }
+  .tile .big { font: 700 96px/1 "Liberation Sans", Arial, Helvetica, sans-serif; color: #f2f6fa; margin-top: auto; font-variant-numeric: tabular-nums; }
+  .tile .big small { font-size: 34px; font-weight: 400; color: #7f93a8; margin-left: 8px; }
+  .kpis .tile .big { font-size: 104px; }
+  .row { display: flex; justify-content: space-between; font-size: 21px; color: #9fb0c2; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .meter { height: 12px; background: #1b2735; border-radius: 6px; overflow: hidden; margin-top: 12px; }
+  .meter i { display: block; height: 100%; background: #2f9e6d; border-radius: 6px; }
+  .pill { margin-left: auto; font-size: 17px; font-weight: 700; letter-spacing: .08em; padding: 4px 12px; border-radius: 999px; color: #06120c; background: #36c487; }
+  .pill.idle { background: #7f93a8; color: #0b1118; }
+  .pill.warn { background: #f2b136; color: #1a1202; }
+  .pill.fault { background: #e5484d; color: #fff; }
+  .tile.fault { border-color: #e5484d; }
+  .tile.fault .big { color: #ff8589; }
+  .tile.warn .meter i { background: #f2b136; }
+  .tile.fault .meter i { background: #e5484d; }
+  .foot { position: fixed; left: 0; right: 0; bottom: 0; height: 38px; display: flex; align-items: center; gap: 26px; padding: 0 24px;
+          background: #0e151e; border-top: 1px solid #1f2c3b; color: #7f93a8; font-size: 18px; }
+  .foot b { color: #36c487; font-weight: 700; }
+  .foot .right { margin-left: auto; font-family: "Liberation Mono", "DejaVu Sans Mono", Menlo, monospace; }
+
+  body.light { background: #e9edf1; color: #1c2733; }
+  body.light .bar, body.light .tile { background: #fff; border-color: #cfd8e1; }
+  body.light .bar h1, body.light .bar .clock, body.light .tile .big { color: #111a24; }
+  body.light .meter { background: #dfe6ed; }
+  body.light .foot { background: #f6f8fa; border-color: #cfd8e1; }
+
+  /* ------- harness controls (not part of the overlay) ------- */
+  #pv { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 1000; width: max-content; max-width: 94vw; box-sizing: border-box;
+        background: rgba(18, 27, 38, .96); border: 1px solid #33475c; border-radius: 10px; padding: 10px 14px;
+        font: 14px "Liberation Sans", Arial, Helvetica, sans-serif; color: #c7d3df; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  #pv[hidden] { display: none; }
+  #pv b { color: #7f93a8; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: 12px; margin: 0 4px 0 8px; }
+  #pv a, #pv button { font: inherit; color: #dfe8f0; background: #1d2a39; border: 1px solid #33475c; border-radius: 6px; padding: 5px 10px; text-decoration: none; cursor: pointer; }
+  #pv a:hover, #pv button:hover { background: #28394d; }
+  #pv a.on { background: #2f6fed; border-color: #2f6fed; color: #fff; }
+  #pv .brk { flex-basis: 100%; height: 0; }
+  #pv-themes, #pv-fly { display: flex; flex-wrap: wrap; gap: 6px; }
+  #pv output { margin-left: 8px; color: #8fa3b8; font-family: "Liberation Mono", Menlo, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="dash">
+  <div class="bar">
+    <h1>THERMITE PI DASHBOARD</h1><span class="sub">Floor overview &middot; Shift 2</span>
+    <span class="clock" id="clock">12:47:03</span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid" id="grid"></div>
+</div>
+<div class="foot"><span><b>&#9679;</b> scada.example.test</span><span>8 machines &middot; 2 alarms</span><span class="right" id="stamp">last update 12:47:03</span></div>
+
+<div id="pv" hidden>
+  <b>Theme</b><span id="pv-themes"></span>
+  <div class="brk"></div>
+  <b>Fly-by</b><span id="pv-fly"></span>
+  <div class="brk"></div>
+  <b>Tools</b>
+  <button id="pv-shift">Pixel shift step</button>
+  <a id="pv-demo" href="?thermiteDemo=1">Fast demo</a>
+  <a id="pv-light" href="#">Light dashboard</a>
+  <a href="waiting.html">waiting.html</a>
+  <output id="pv-status"></output>
+</div>
+
+<script>
+/* ---- fake dashboard data; re-rendered every 2 s like a live page would ---- */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get('light') === '1') document.body.classList.add('light');
+  var machines = [
+    { n: 'Station 1', t: 742, sp: 745, cyc: 18.4, st: 'run' },  { n: 'Station 2', t: 738, sp: 740, cyc: 19.1, st: 'run' },
+    { n: 'Station 3', t: 512, sp: 745, cyc: 0,    st: 'idle' }, { n: 'Station 4', t: 781, sp: 745, cyc: 21.7, st: 'warn' },
+    { n: 'Station 5', t: 744, sp: 745, cyc: 18.2, st: 'run' },  { n: 'Station 6', t: 296, sp: 745, cyc: 0,    st: 'fault' },
+    { n: 'Station 7',   t: 903, sp: 900, cyc: 42.0, st: 'run' },  { n: 'Station 8', t: 71,  sp: 72,  cyc: 7.9,  st: 'run' }
+  ];
+  var kpis = [['Parts / hr', '1,284', ''], ['OEE', '87.4', '%'], ['Scrap', '1.9', '%'], ['Active alarms', '2', '']];
+  var pill = { run: 'RUN', idle: 'IDLE', warn: 'HIGH', fault: 'FAULT' };
+  var seed = 7;
+  function jitter() { seed = (seed * 16807) % 2147483647; return (seed % 5) - 2; }
+  function render() {
+    document.getElementById('kpis').innerHTML = kpis.map(function (k) {
+      return '<div class="tile"><div class="lbl">' + k[0] + '</div><div class="big">' + k[1] + '<small>' + k[2] + '</small></div></div>';
+    }).join('');
+    document.getElementById('grid').innerHTML = machines.map(function (m) {
+      var t = m.st === 'run' || m.st === 'warn' ? m.t + jitter() : m.t;
+      var pct = Math.max(4, Math.min(100, Math.round(100 * t / (m.sp * 1.08))));
+      return '<div class="tile ' + m.st + '"><div class="lbl">' + m.n + '<span class="pill ' + m.st + '">' + pill[m.st] + '</span></div>' +
+        '<div class="big">' + t + '<small>&deg;F</small></div><div class="meter"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="row"><span>SP ' + m.sp + ' &deg;F</span><span>' + (m.cyc ? 'cycle ' + m.cyc.toFixed(1) + ' s' : 'stopped') + '</span></div></div>';
+    }).join('');
+  }
+  render();
+  if (q.get('static') !== '1') {
+    setInterval(function () {
+      render();
+      var d = new Date(), s = d.toTimeString().slice(0, 8);
+      document.getElementById('clock').textContent = s;
+      document.getElementById('stamp').textContent = 'last update ' + s;
+    }, 2000);
+  }
+})();
+</script>
+
+<script src="config.js"></script>
+<script src="overlay.js"></script>
+
+<script>
+/* ---- harness controls ---- */
+(function () {
+  var q = new URLSearchParams(location.search), K = window.ThermiteKiosk;
+  if (!K || q.get('controls') === '0') return;
+  var pv = document.getElementById('pv');
+  pv.hidden = false;
+  function link(text, href, on) { var a = document.createElement('a'); a.textContent = text; a.href = href; if (on) a.className = 'on'; return a; }
+  var forced = q.get('thermiteTheme');
+  var themes = document.getElementById('pv-themes');
+  themes.appendChild(link('by date', 'preview.html', !forced && !q.get('thermiteDemo')));
+  themes.appendChild(link('none', '?thermiteTheme=none', forced === 'none'));
+  K.themes.forEach(function (t) { themes.appendChild(link(t.label, '?thermiteTheme=' + t.name, forced === t.name)); });
+  var fly = document.getElementById('pv-fly');
+  Object.keys(K.flybys).forEach(function (name) {
+    var b = document.createElement('button'); b.textContent = name;
+    b.onclick = function () { K.flyby(name); };
+    fly.appendChild(b);
+  });
+  document.getElementById('pv-shift').onclick = function () { K.shift(); status(); };
+  document.getElementById('pv-light').onclick = function (e) { e.preventDefault(); document.body.classList.toggle('light'); };
+  if (q.get('thermiteDemo')) document.getElementById('pv-demo').className = 'on';
+  function status() {
+    var s = K.status();
+    document.getElementById('pv-status').textContent =
+      'theme=' + (s.theme || 'none') + '  date=' + s.date.y + '-' + s.date.m + '-' + s.date.d + '  shift=' + s.shift.join(',') +
+      '  decor=' + (s.decorOn ? 'on' : 'off') + '  next fly-by ' + (s.flying ? '(' + s.flying + ' flying)' : s.nextFlybyInSec + ' s');
+  }
+  status();
+  setInterval(status, 1000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Connecting to SCADA</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Shown full-screen while the kiosk cannot reach the SCADA server.  Opened as a local
+  file (file://); it makes no network requests.
+
+    waiting.html?since=<epoch-ms>     when the wait began (default: page load)
+    waiting.html?elapsed=<seconds>    how long the launcher has already been waiting
+    waiting.html?host=<name>          server name to show (default: configured server)
+  plus the overlay test overrides (thermiteTheme, thermiteDate, thermiteFlyby, thermiteDemo).
+
+  Burn-in: the whole message block glides to a new place every 90 s, and overlay.js adds
+  its pixel shift, the holiday edge decor and the occasional fly-by on top.
+-->
+<link rel="stylesheet" href="overlay.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #05080c; cursor: none; }
+  body {
+    color: #aebccb;
+    font-family: "Liberation Sans", Arial, Helvetica, "DejaVu Sans", sans-serif;
+    --amber: #ffb62e;
+    --accent: #aebccb;
+  }
+  #card {
+    position: absolute; left: 0; top: 0;
+    padding: 0;
+    max-width: calc(100vw - 11vh - 4px);
+    transform: translate(8vw, 12vh);
+  }
+  #card.glide { transition: transform 12s ease-in-out; }
+  .logo { display: block; height: 11vh; width: auto; margin-left: -0.4vh; }
+  h1 {
+    margin: 2.4vh 0 0; font-weight: 700; font-size: min(13.6vh, 15vw); line-height: 1.02; letter-spacing: -0.012em;
+    color: #e9eff5;
+  }
+  .link { display: flex; align-items: center; gap: 3vh; margin-top: 3.6vh; }
+  .dots { display: flex; flex: none; gap: 1.5vh; }
+  .dots i { display: block; width: 2.2vh; height: 2.2vh; border-radius: 50%; background: var(--amber); opacity: 0.2; transition: opacity 0.45s linear; }
+  .dots i.on { opacity: 1; }
+  .host { font: 700 6.2vh/1 "Liberation Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace; color: var(--amber); overflow-wrap: anywhere; }
+  .since { margin-top: 2.6vh; font-size: 5.2vh; line-height: 1.1; }
+  .since b { color: #e9eff5; font-weight: 700; }
+  .greet { margin-top: 2.8vh; font-size: 4vh; line-height: 1.1; font-weight: 700; letter-spacing: 0.02em; color: var(--accent); }
+  .greet:empty { display: none; }
+</style>
+</head>
+<body>
+<div id="card">
+  <img class="logo" alt="" onerror="this.style.display='none'">
+  <h1 id="title">Connecting<br>to SCADA</h1>
+  <div class="link">
+    <span class="dots" id="dots"><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="host" id="host"></span>
+  </div>
+  <div class="since" id="since">Waiting for the server</div>
+  <div class="greet" id="greet"></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var config = window.ThermiteKioskConfig;
+  var MOVE_EVERY_MS = 90000;       // the block glides to a new position this often (12 s glide)
+  var q;
+  try { q = new URLSearchParams(location.search); } catch (e) { q = { get: function () { return null; } }; }
+
+  /* ---- branding and server name ---- */
+  var logo = document.querySelector('.logo');
+  logo.alt = config.brandingAlt;
+  logo.src = 'assets/' + config.waitingLogo;
+  if (config.waitingTitle !== document.title) {
+    document.getElementById('title').textContent = config.waitingTitle;
+    document.title = config.waitingTitle;
+  }
+  var host = q.get('host');
+  document.getElementById('host').textContent = host && /^[\w.\-:\[\]]{1,80}$/.test(host) ? host : config.host;
+
+  /* ---- "Waiting since" ---- */
+  var loadedAt = performance.now();
+  var since = Number(q.get('since'));
+  var elapsedAtLoad = Number(q.get('elapsed')) * 1000;
+  if (q.get('elapsed') === null && since > 0) elapsedAtLoad = Date.now() - since;
+  if (!isFinite(elapsedAtLoad) || elapsedAtLoad < 0) elapsedAtLoad = 0;
+
+  function elapsed() { return elapsedAtLoad + performance.now() - loadedAt; }
+
+  function fmt(opts) {
+    opts.timeZone = config.timeZone;
+    try { return new Intl.DateTimeFormat(config.locale, opts); }
+    catch (e) {
+      try { return new Intl.DateTimeFormat('en-US', opts); }
+      catch (e) { delete opts.timeZone; return new Intl.DateTimeFormat('en-US', opts); }
+    }
+  }
+  var fTime = fmt({ hour: 'numeric', minute: '2-digit' });
+  var fDay = fmt({ weekday: 'short', month: 'short', day: 'numeric' });
+  var fKey = fmt({ year: 'numeric', month: 'numeric', day: 'numeric' });
+
+  function elapsedText(ms) {
+    var min = Math.floor(ms / 60000);
+    if (min < 1) return '';
+    if (min < 60) return min + ' min';
+    var h = Math.floor(min / 60);
+    if (h < 24) return h + ' h ' + (min % 60) + ' min';
+    return Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+  }
+
+  function renderSince() {
+    var el = document.getElementById('since'), now = Date.now(), duration = elapsed();
+    // Use the current wall clock for the label and monotonic time for the wait itself.
+    var start = new Date(now - duration);
+    var when = fTime.format(start);
+    if (fKey.format(start) !== fKey.format(new Date(now))) when = fDay.format(start) + ', ' + when;
+    var gone = elapsedText(duration);
+    el.textContent = '';
+    el.appendChild(document.createTextNode('Waiting since '));
+    var b = document.createElement('b'); b.textContent = when; el.appendChild(b);
+    if (gone) el.appendChild(document.createTextNode('  ·  ' + gone));
+  }
+
+  /* ---- holiday touch: greeting line in the theme's accent colour (decor comes from overlay.js) ---- */
+  function renderTheme() {
+    var K = window.ThermiteKiosk, t = K && K.theme ? K.theme() : null;
+    document.getElementById('greet').textContent = t && t.greeting ? t.greeting : '';
+    document.body.style.setProperty('--accent', t && t.accent ? t.accent : '#aebccb');
+  }
+
+  /* ---- burn-in drift: quasi-random positions that cover the whole free area evenly ---- */
+  var card = document.getElementById('card'), step = 0;
+  var seedX = Math.random(), seedY = Math.random();
+  function place(animated) {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var mx = Math.round(vh * 0.055), my = Math.round(vh * 0.06);       // clear of the edge decor
+    var freeX = Math.max(0, vw - card.offsetWidth - 4), freeY = Math.max(0, vh - card.offsetHeight - 4);
+    mx = Math.min(mx, Math.floor(freeX / 2)); my = Math.min(my, Math.floor(freeY / 2));
+    var rx = freeX - 2 * mx, ry = freeY - 2 * my;
+    var fx = (seedX + step * 0.7548776662) % 1, fy = (seedY + step * 0.5698402910) % 1;
+    card.classList.toggle('glide', !!animated);
+    card.style.transform = 'translate(' + Math.round(mx + rx * fx) + 'px,' + Math.round(my + ry * fy) + 'px)';
+  }
+
+  /* ---- "still trying" dots: one step per second ---- */
+  var dots = document.getElementById('dots').children, dot = 0;
+  function stepDots() {
+    for (var i = 0; i < dots.length; i++) dots[i].className = i === dot ? 'on' : '';
+    dot = (dot + 1) % (dots.length + 1);          // one beat with all dots dim
+  }
+
+  function safely(fn) { return function () { try { fn.apply(null, arguments); } catch (e) { /* keep the page alive */ } }; }
+
+  safely(renderSince)();
+  safely(place)(false);
+  safely(stepDots)();
+  setInterval(safely(stepDots), 1000);
+  setInterval(safely(function () { step++; place(true); }), MOVE_EVERY_MS);
+  new ResizeObserver(safely(function () { place(false); })).observe(card);
+  window.addEventListener('resize', safely(function () { place(false); }));
+  // once a minute, on the minute boundary of the elapsed time
+  function tickMinute() {
+    safely(renderSince)(); safely(renderTheme)();
+    setTimeout(tickMinute, 60000 - elapsed() % 60000 + 50);
+  }
+  setTimeout(tickMinute, 60000 - elapsed() % 60000 + 50);
+  document.addEventListener('thermitekiosk:theme', safely(renderTheme));
+  window.addEventListener('load', safely(function () { place(false); renderTheme(); }));
+})();
+</script>
+<script src="overlay.js"></script>
+</body>
+</html>

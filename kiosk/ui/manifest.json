@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Thermite kiosk overlay",
+  "version": "1.0.0",
+  "content_scripts": [
+    {
+      "matches": ["https://*/*"],
+      "js": ["config.js", "overlay.js"],
+      "css": ["overlay.css"],
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["assets/*"],
+      "matches": ["https://*/*"]
+    }
+  ]
+}

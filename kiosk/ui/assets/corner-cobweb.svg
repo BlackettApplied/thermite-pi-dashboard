@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="126" height="126" viewBox="0 0 126 126">
+<g fill="none" stroke="#e6e3f2" stroke-width="1.7" stroke-linecap="round" opacity=".92">
+<path d="M0 0L122 0"/>
+<path d="M0 0L109.02 45.16"/>
+<path d="M0 0L79.2 79.2"/>
+<path d="M0 0L45.16 109.02"/>
+<path d="M0 0L0 122"/>
+<path d="M30 0Q23.54 4.68 27.72 11.48Q19.96 13.33 21.21 21.21Q13.33 19.96 11.48 27.72Q4.68 23.54 0 30"/>
+<path d="M56 0Q43.94 8.74 51.74 21.43Q37.25 24.89 39.6 39.6Q24.89 37.25 21.43 51.74Q8.74 43.94 0 56"/>
+<path d="M82 0Q64.34 12.8 75.76 31.38Q54.54 36.45 57.98 57.98Q36.45 54.54 31.38 75.76Q12.8 64.34 0 82"/>
+<path d="M106 0Q83.17 16.54 97.93 40.56Q70.51 47.11 74.95 74.95Q47.11 70.51 40.56 97.93Q16.54 83.17 0 106"/>
+</g>
+<path d="M79 33V71" stroke="#d8d2ea" stroke-width="1" opacity=".9"/><g transform="translate(79 71)" stroke="#ff8a1f" stroke-width="1.2" fill="none" stroke-linecap="round"><path d="M0 -1.5 Q-4.5 -4.5 -7.5 -4.5"/><path d="M0 0 Q-4.5 -3 -8.5 0.5"/><path d="M0 1.5 Q-4.5 -1.5 -7 5"/><path d="M0 -1.5 Q4.5 -4.5 7.5 -4.5"/><path d="M0 0 Q4.5 -3 8.5 0.5"/><path d="M0 1.5 Q4.5 -1.5 7 5"/></g><ellipse cx="79" cy="71" rx="6" ry="6.72" fill="#ff8a1f"/><circle cx="77.5" cy="72" r=".9" fill="#2a1a05"/><circle cx="80.5" cy="72" r=".9" fill="#2a1a05"/>
+</svg>

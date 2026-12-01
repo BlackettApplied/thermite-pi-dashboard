@@ -1,0 +1,113 @@
+/*
+ * Thermite kiosk overlay styles (injected with overlay.js as a content-script stylesheet).
+ * Everything is scoped under #thermite-kiosk-overlay except the opt-in pixel shift.
+ * No asset URLs here: overlay.js sets every image through assetURL().
+ */
+
+/* Relative positioning leaves fixed controls attached to the viewport. */
+@layer thermite-kiosk {
+  html[data-thermite-kiosk-shift] {
+    position: relative;
+    top: var(--tk-shift-y);
+    left: var(--tk-shift-x);
+  }
+}
+
+/* Reset: nothing from the dashboard's own CSS (div/img/* rules) leaks in. */
+#thermite-kiosk-overlay,
+#thermite-kiosk-overlay * {
+  all: initial;
+  pointer-events: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#thermite-kiosk-overlay {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 9998;               /* below Thermite's reload, update and alarm notices */
+  overflow: hidden;            /* fly-bys start and end off-screen: never a scrollbar */
+  contain: strict;             /* the dashboard's layout and paint never depend on us */
+}
+
+#thermite-kiosk-overlay div,
+#thermite-kiosk-overlay img { display: block; }
+
+#thermite-kiosk-overlay .tk-sky,
+#thermite-kiosk-overlay .tk-decor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------- edge decor */
+#thermite-kiosk-overlay .tk-decor {
+  opacity: 0;
+  transition: opacity 4s ease-in-out;      /* shown 10 min, rested 2 min (overlay.js) */
+}
+#thermite-kiosk-overlay .tk-decor.tk-on { opacity: 0.95; }
+
+#thermite-kiosk-overlay .tk-edge { position: absolute; overflow: hidden; }
+#thermite-kiosk-overlay .tk-top    { left: 0; top: 0;    width: 100%; height: var(--tk-edge, 28px); }
+#thermite-kiosk-overlay .tk-bottom { left: 0; bottom: 0; width: 100%; height: var(--tk-edge, 28px); }
+#thermite-kiosk-overlay .tk-left,
+#thermite-kiosk-overlay .tk-right {
+  top: var(--tk-edge, 28px);
+  width: var(--tk-edge, 28px);
+  height: calc(100% - 2 * var(--tk-edge, 28px));
+}
+#thermite-kiosk-overlay .tk-left  { left: 0; }
+#thermite-kiosk-overlay .tk-right { right: 0; transform: scaleX(-1); }
+
+#thermite-kiosk-overlay .tk-run {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-repeat: repeat-x;
+}
+#thermite-kiosk-overlay .tk-left .tk-run,
+#thermite-kiosk-overlay .tk-right .tk-run { background-repeat: repeat-y; }
+
+#thermite-kiosk-overlay .tk-corner {
+  position: absolute;
+  width: var(--tk-corner, 64px);
+  height: auto;
+  opacity: 0;
+}
+#thermite-kiosk-overlay .tk-corner.tk-show { opacity: 1; }
+#thermite-kiosk-overlay .tk-tl { left: 0;  top: 0; }
+#thermite-kiosk-overlay .tk-tr { right: 0; top: 0;    transform: scaleX(-1); }
+#thermite-kiosk-overlay .tk-bl { left: 0;  bottom: 0; transform: scaleY(-1); }
+#thermite-kiosk-overlay .tk-br { right: 0; bottom: 0; transform: scale(-1, -1); }
+
+/* ---------------------------------------------------------------- fly-bys */
+#thermite-kiosk-overlay .tk-actor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;      /* exists for ~10 s, then the node is removed */
+}
+#thermite-kiosk-overlay .tk-part { width: 100%; height: 100%; }
+
+#thermite-kiosk-overlay .tk-burst {
+  position: absolute;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+#thermite-kiosk-overlay .tk-trail {
+  position: absolute;
+  top: 0;
+  opacity: 0;
+  border-radius: 4px;
+  background: linear-gradient(to bottom, rgba(255, 240, 200, 0.9), rgba(255, 240, 200, 0));
+  will-change: transform, opacity;
+}
+
+@media print {
+  #thermite-kiosk-overlay { display: none; }
+}

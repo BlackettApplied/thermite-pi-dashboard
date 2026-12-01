@@ -1,0 +1,66 @@
+# Copy this directory to site/ and rename this file to site.conf.
+# Replace the example hostnames and addresses, and supply your admin public key.
+# Values use Bash syntax. Quote values that contain spaces or shell characters.
+
+# Required first-boot identity, local timezone and Linux admin account.
+HOSTNAME=dashboard-pi
+TIMEZONE=Etc/UTC
+ADMIN_USER=dashboard-admin
+
+# The keyboard and locale below are the defaults.
+LOCALE=en_US.UTF-8
+KEYBOARD_MODEL=pc105
+KEYBOARD_LAYOUT=us
+
+# Supply exactly one public key, inline or in a .pub file relative to this directory.
+SSH_PUBLIC_KEY='ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY dashboard-admin'
+# SSH_PUBLIC_KEY_FILE=admin.pub
+
+# Optional group that can confirm VLAN trials. Blank defaults to ADMIN_USER.
+ADMIN_GROUP=''
+
+# Required static IPv4 address/prefix used after bench setup. Gateway and DNS
+# are optional; the DNS value is a space-separated list of IPv4 addresses.
+STATIC_ADDRESS=192.0.2.150/24
+GATEWAY=''
+DNS_SERVERS=''
+# GATEWAY=192.0.2.1
+# DNS_SERVERS='192.0.2.53 192.0.2.54'
+
+# Optional local SCADA name mapping. Set both fields or leave both blank with DNS.
+SCADA_HOST=scada.example.test
+SCADA_IP=192.0.2.254
+
+# Required HTTPS dashboard URL. Optional site NTP source, saved at cutover.
+KIOSK_URL='https://scada.example.test/p/example/hmi/floor/?kiosk=1'
+NTP_SERVER=''
+# NTP_SERVER=192.0.2.254
+
+# Used only by an explicit 'thermite-set-vlan tagged' trial. Cutover is untagged.
+VLAN_ID=''
+# VLAN_ID=100
+VLAN_MTU=1496
+
+# D forces the HDMI output on at boot. Use zero margins on a display without overscan.
+DISPLAY_CONNECTOR=HDMI-A-1
+DISPLAY_MODE=1920x1080@60D
+MARGIN_LEFT=0
+MARGIN_RIGHT=0
+MARGIN_TOP=0
+MARGIN_BOTTOM=0
+
+# Optional artwork overrides. File names are relative to branding/.
+# Leave blank for the Thermite mark. Top-level .crt files in certs/ are trusted.
+WAITING_TITLE='Connecting to SCADA'
+BRANDING_ALT='Thermite Pi Dashboard'
+WAITING_LOGO=''
+FLYBY_LOGO_DARK=''
+FLYBY_LOGO_LIGHT=''
+# WAITING_LOGO=logo-dark.png
+# FLYBY_LOGO_DARK=logo-dark.png
+# FLYBY_LOGO_LIGHT=logo.png
+
+# Leave true to use the pixel shift, holiday decorations and fly-bys.
+OVERLAY_ENABLED=true
+HOLIDAYS_ENABLED=true
+FLYBY_ENABLED=true
